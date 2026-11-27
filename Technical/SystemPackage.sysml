@@ -20,7 +20,8 @@ package SystemPackage {
 			individual part lm: 'LM-5' :>> lunarModule;
 		}
 		
-		part spaceSuits[0..2] : ExtravehicularMobilityUnit :> constituentSystems;
+		part spaceSuits[0..3] : ExtravehicularMobilityUnit :> constituentSystems;
+		part spareSuit[0..1] : ExtravehicularMobilityUnit;
 		
 		interface lvToPayload : LVPayloadInterface connect
 			launchVehicle.instrumentUnit.payloadInterfacePort to spacecraft.spacecraftLMAdapter.launchVehicleInterfacePort;

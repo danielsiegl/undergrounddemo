@@ -53,7 +53,7 @@ package TechnicalComponentsPackage {
 
 	part def ApolloLaunchEscapeSystem :> HardwareComponent, PowerConsumer  {
 		doc /* A solid-fueled rocket tower mounted atop the Command Module to pull it away from the launch vehicle in an emergency. */
-		attribute :>> mass = 4170 [kg];
+		attribute :>> mass = 4180 [kg];
 		attribute :>> powerLoad = 50 [W];
 		attribute :>> failureRate = 1E-7 [1/h];
 		
@@ -158,19 +158,19 @@ package TechnicalComponentsPackage {
 
 	part def SaturnV :> MultistageRocket, LaunchSystem {
 		doc /* The three-stage, super heavy-lift launch vehicle used to send the Apollo spacecraft to the Moon. */
-		attribute height :> ISQ::length = 110.6 [m];
+		attribute height :> ISQ::length = 111.0 [m];
 		attribute launchMass :> ISQ::mass = 2970000 [kg];
-		attribute payloadToLunarTransferOrbit :> ISQ::mass = 43500 [kg];
 	   
 		part stage1 : 'S-IC';
 		part stage2 : 'S-II';
 		part stage3 : 'S-IVB';
 		part instrumentUnit : SaturnVInstrumentUnit;
+		part spacecraftAdapter : ApolloSpacecraftLMAdapter;
 		part :>> stages[3] = (stage1, stage2, stage3);
 
 		interface stage1ToStage2 : StagingInterface connect stage1.upperStagePort to stage2.lowerStagePort;
 		interface stage2ToStage3 : StagingInterface connect stage2.upperStagePort to  stage3.lowerStagePort;
-		interface iuToStage3 : GuidanceInterface connect instrumentUnit.stageControlPort to stage3.controlPort;
+		interface iuToStage3 : GuidanceInterface connect instrumentUnit.stageControlPort to stage1.controlPort;
 	}
 
 	part def 'F-1' :> RocketEngine {
@@ -220,6 +220,7 @@ package TechnicalComponentsPackage {
 		attribute :>> dryMass = 137000 [kg];
 	   
 		port upperStagePort : StagingPort;
+		port controlPort : ~ControlPort;
 		
 		part engine1 : 'F-1';
 		part engine2 : 'F-1';
