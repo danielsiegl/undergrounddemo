@@ -45,5 +45,6 @@ $theirsDir = Join-Path $Out 'theirs'
 $code = $LASTEXITCODE
 if ($code -gt 1 -or $code -lt 0) { throw "underground-cli failed with exit code $code" }
 
+if (Test-Path $review) { & (Join-Path $PSScriptRoot 'filter-review.ps1') $review }
 "`nReview: $review"
 exit 0

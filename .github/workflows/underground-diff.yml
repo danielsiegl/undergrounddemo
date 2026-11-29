@@ -106,6 +106,8 @@ jobs:
           ./theirs/bin/underground-cli.exe diff --mine=mine --theirs=theirs --review=review.md --group=kind
           if ($LASTEXITCODE -gt 1 -or $LASTEXITCODE -lt 0) { throw "underground-cli failed with exit code $LASTEXITCODE" }
           $global:LASTEXITCODE = 0
+          # only elements that changed themselves, not the ones impacted by those changes
+          if (Test-Path review.md) { ./theirs/scripts/filter-review.ps1 review.md }
 
       - name: Build comment
         if: steps.pr.outputs.found == 'true'
