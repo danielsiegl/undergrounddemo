@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Reduces an underground-cli review to the elements that changed themselves, dropping impacted (inherited) ones.
+    Reduces an underground-cli review to the elements that changed themselves, dropping impacted (inherited) ones and containers whose only change is changed contents.
 #>
 param(
     [Parameter(Mandatory)][string]$Path
@@ -37,7 +37,7 @@ while ($i -lt $lines.Length) {
         while (($i + 1) -lt $lines.Length -and $lines[$i + 1] -like '  - *') { $i++; $block += $lines[$i] }
         $i++
         $status = if ($line -match ' — (.+)$') { $Matches[1] } else { '' }
-        $changed = $status -and (@($status -split ', ' | Where-Object { $_ -ne 'inherited change' }).Count -gt 0)
+        $changed = $status -and (@($status -split ', ' | Where-Object { $_ -notin 'inherited change', 'contents changed' }).Count -gt 0)
         if ($changed -and $section) {
             $section.Add($block[0])
             foreach ($b in $block | Select-Object -Skip 1) {
@@ -53,7 +53,7 @@ while ($i -lt $lines.Length) {
         continue
     }
     # header part: title, summary line and table
-    if ($line -match '^\d+ added') { $line = $line -replace ',? \d+ with an inherited change', '' }
+    if ($line -match '^\d+ added') { $line = $line -replace ',? \d+ with (an inherited|changed contents)( change)?', '' }
     if ($line -like '| *') {
         $cells = $line.Trim('|').Split('|')
         if ($cells.Count -ge 7) { $line = '|' + (($cells | Select-Object -First ($cells.Count - 2)) -join '|') + '|' }
