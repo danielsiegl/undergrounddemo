@@ -27,22 +27,15 @@ Open a pull request from `feature` into `main` to see the pipeline work.
    - `mine/`: the PR head (feature branch)
    - `theirs/`: the tip of the target branch
    - `base/`: the merge base, kept for the planned 3-way conflict detection
-2. Downloads `underground-cli.exe` from the private [`danielsiegl/undergrounddiff`](https://github.com/danielsiegl/undergrounddiff/releases) releases.
-3. Runs a 2-way semantic diff over all `*.sysml` files: `underground-cli diff --mine=mine --theirs=theirs --review=review.md --group=kind`
+2. Uses `underground-cli.exe` checked in under `bin/` (Git LFS, taken from the target branch).`n3. Runs a 2-way semantic diff over all `*.sysml` files: `underground-cli diff --mine=mine --theirs=theirs --review=review.md --group=kind`
 4. Posts the review markdown as a PR comment. The comment starts with the marker `<!-- underground-diff-review -->`, so later runs update the same comment instead of adding a new one.
 5. Uploads `review.md` as a workflow artifact.
 
 The job runs on `windows-latest` because the release only ships Windows executables. Pull requests from forks are skipped, since they can't read secrets.
 
-### Setup
+### Local run
 
-Both repositories are private, so the default `GITHUB_TOKEN` cannot download the CLI. Add a repository secret:
-
-| Secret | Value |
-| --- | --- |
-| `UNDERGROUND_TOKEN` | A personal access token that can read the contents of `danielsiegl/undergrounddiff` (fine-grained: *Contents: read*) |
-
-To pin a CLI version, change `UNDERGROUND_VERSION` in the workflow (default `latest`).
+`./scripts/diff-local.ps1 -Mine feature -Theirs main` exports mine/theirs/base into a temp folder, runs the same diff and prints the path of `review.md`.
 
 ## Repository layout
 

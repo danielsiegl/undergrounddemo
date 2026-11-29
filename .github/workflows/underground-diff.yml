@@ -13,14 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  UNDERGROUND_REPO: danielsiegl/undergrounddiff
-  UNDERGROUND_VERSION: latest # or a tag such as v0.1.3
   COMMENT_MARKER: "<!-- underground-diff-review -->"
 
 jobs:
   diff:
     runs-on: windows-latest
-    # the release exe is Windows only; fork PRs have no access to the secret
+    # the CLI is a Windows exe; fork PRs get a read-only token
     if: github.event.pull_request.head.repo.full_name == github.repository
     defaults:
       run:
@@ -40,6 +38,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.ref }}
           path: theirs
+          lfs: true
 
       - name: Find merge base
         id: base
@@ -59,18 +58,6 @@ jobs:
           ref: ${{ steps.base.outputs.sha }}
           path: base
 
-      - name: Download underground-cli
-        env:
-          # the underground repo is private: GITHUB_TOKEN cannot read it, use a PAT with
-          # read access to its contents (repo secret UNDERGROUND_TOKEN)
-          GH_TOKEN: ${{ secrets.UNDERGROUND_TOKEN }}
-        run: |
-          if (-not $env:GH_TOKEN) { throw "Secret UNDERGROUND_TOKEN is not set" }
-          $ghArgs = @('release', 'download', '-R', $env:UNDERGROUND_REPO, '-p', 'underground-cli.exe', '-D', 'tools', '--clobber')
-          if ($env:UNDERGROUND_VERSION -ne 'latest') { $ghArgs += $env:UNDERGROUND_VERSION }
-          gh @ghArgs
-          if ($LASTEXITCODE -ne 0) { throw "Download failed" }
-
       - name: Check that the model has .sysml files
         id: files
         run: |
@@ -81,8 +68,8 @@ jobs:
         if: steps.files.outputs.count != '0'
         run: |
           # exit code 1 = differences found, which is not a failure here
-          ./tools/underground-cli.exe diff --mine=mine --theirs=theirs --review=review.md --group=kind
-          if ($LASTEXITCODE -gt 1) { throw "underground-cli failed with exit code $LASTEXITCODE" }
+          ./theirs/bin/underground-cli.exe diff --mine=mine --theirs=theirs --review=review.md --group=kind
+          if ($LASTEXITCODE -gt 1 -or $LASTEXITCODE -lt 0) { throw "underground-cli failed with exit code $LASTEXITCODE" }
           $global:LASTEXITCODE = 0
 
       - name: Build comment
