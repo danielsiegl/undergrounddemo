@@ -122,18 +122,22 @@ jobs:
           if (Test-Path changes3.json) {
             $conflicts = @((Get-Content changes3.json -Raw | ConvertFrom-Json).decisions | Where-Object { $_.conflict })
             if ($conflicts.Count -gt 0) {
-              $rows = $conflicts | ForEach-Object {
-                $cells = @($_.element, $_.name, $_.base, $_.theirs, $_.mine) | ForEach-Object { "$_".Replace('|', '\|').Replace("`n", ' ') }
-                "| ``$($cells[0])`` | $($cells[1]) | $($cells[2]) | $($cells[3]) | $($cells[4]) |"
+              $esc = { param($v) [System.Net.WebUtility]::HtmlEncode("$v") }
+              # outer table: one row per element, the details are a nested HTML table (markdown cannot nest tables)
+              $rows = $conflicts | Group-Object element | ForEach-Object {
+                $inner = ($_.Group | ForEach-Object {
+                  "<tr><td>$(& $esc $_.name)</td><td>$(& $esc $_.base)</td><td>$(& $esc $_.theirs)</td><td>$(& $esc $_.mine)</td></tr>"
+                }) -join ""
+                "<tr><td valign=`"top`"><code>$(& $esc $_.Name)</code></td><td><table><tr><th>Aspect</th><th>Base</th><th>Theirs</th><th>Mine</th></tr>$inner</table></td></tr>"
               }
               $conflictSection = "### :x: $($conflicts.Count) model conflict(s)`n`n" +
                 "Changed on both sides in different ways, merging needs a decision.`n`n" +
-                "| Element | Aspect | Base | Theirs | Mine |`n| --- | --- | --- | --- | --- |`n" +
-                (($rows) -join "`n") + "`n`n"
+                "<table><tr><th>Element</th><th>Conflict details</th></tr>" + ($rows -join "") + "</table>`n`n"
             } else {
               $conflictSection = "### :white_check_mark: No model conflicts`n`n"
             }
-          }          if (Test-Path review.md) {
+          }
+          if (Test-Path review.md) {
             $body = Get-Content review.md -Raw
             # keep well below GitHub's 65536 character comment limit
             if ($body.Length -gt 60000) { $body = $body.Substring(0, 60000) + "`n`n_Review truncated, see the workflow run._" }
