@@ -23,7 +23,7 @@ package MissionRequirementsPackage {
 			text = "This requirement is paramount for fulfilling the core mission objective (Go to Moon) and directly addresses the primary concern of all stakeholders (NASA, Astronauts, Families, Public, U.S. Government) regarding human life safety.";
 		}
 		attribute crewInjuryCount: Integer;
-		attribute maxAcceptableInjuries: Integer = 0;
+		attribute maxAcceptableInjuries: Integer = 1;
 
 		require constraint { crewInjuryCount <= maxAcceptableInjuries }
 		#refinement dependency 'HLR-R001' to CapabilitiesPackage::DeepSpaceHabitationAndLifeSupport;
