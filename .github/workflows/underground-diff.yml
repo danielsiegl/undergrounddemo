@@ -125,7 +125,7 @@ jobs:
               $esc = { param($v) [System.Net.WebUtility]::HtmlEncode("$v") }
               # one table, three columns: per conflict a full-width row with the qualified name (and aspect), then a header row and a value row
               $rows = $conflicts | ForEach-Object {
-                "<tr><td colspan=`"3`"><code>$(& $esc $_.element)</code> ($(& $esc $_.name))</td></tr>" +
+                "<tr><td colspan=`"3`"><h4><code>$(& $esc $_.element)</code> ($(& $esc $_.name))</h4></td></tr>" +
                 "<tr><th>Base</th><th>Theirs</th><th>Mine</th></tr>" +
                 "<tr><td>$(& $esc $_.base)</td><td>$(& $esc $_.theirs)</td><td>$(& $esc $_.mine)</td></tr>"
               }
