@@ -1,0 +1,132 @@
+name: Underground diff
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: underground-diff-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  UNDERGROUND_REPO: danielsiegl/undergrounddiff
+  UNDERGROUND_VERSION: latest # or a tag such as v0.1.3
+  COMMENT_MARKER: "<!-- underground-diff-review -->"
+
+jobs:
+  diff:
+    runs-on: windows-latest
+    # the release exe is Windows only; fork PRs have no access to the secret
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # mine: the feature branch (PR head)
+      - name: Checkout mine (feature)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: mine
+          fetch-depth: 0
+
+      # theirs: the tip of the target branch
+      - name: Checkout theirs (target branch)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          path: theirs
+
+      - name: Find merge base
+        id: base
+        working-directory: mine
+        run: |
+          $theirs = git -C ../theirs rev-parse HEAD
+          git fetch origin "${{ github.event.pull_request.base.ref }}" --no-tags
+          $sha = git merge-base HEAD $theirs
+          if (-not $sha) { throw "No merge base between mine and theirs" }
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+          "theirs=$theirs" >> $env:GITHUB_OUTPUT
+
+      # base: the common ancestor, kept for the upcoming 3-way conflict detection
+      - name: Checkout base (merge base)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          path: base
+
+      - name: Download underground-cli
+        env:
+          # the underground repo is private: GITHUB_TOKEN cannot read it, use a PAT with
+          # read access to its contents (repo secret UNDERGROUND_TOKEN)
+          GH_TOKEN: ${{ secrets.UNDERGROUND_TOKEN }}
+        run: |
+          if (-not $env:GH_TOKEN) { throw "Secret UNDERGROUND_TOKEN is not set" }
+          $ghArgs = @('release', 'download', '-R', $env:UNDERGROUND_REPO, '-p', 'underground-cli.exe', '-D', 'tools', '--clobber')
+          if ($env:UNDERGROUND_VERSION -ne 'latest') { $ghArgs += $env:UNDERGROUND_VERSION }
+          gh @ghArgs
+          if ($LASTEXITCODE -ne 0) { throw "Download failed" }
+
+      - name: Check that the model has .sysml files
+        id: files
+        run: |
+          $n = (Get-ChildItem mine, theirs, base -Recurse -Filter *.sysml -File | Measure-Object).Count
+          "count=$n" >> $env:GITHUB_OUTPUT
+
+      - name: 2-way diff (mine vs theirs)
+        if: steps.files.outputs.count != '0'
+        run: |
+          # exit code 1 = differences found, which is not a failure here
+          ./tools/underground-cli.exe diff --mine=mine --theirs=theirs --review=review.md --group=kind
+          if ($LASTEXITCODE -gt 1) { throw "underground-cli failed with exit code $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
+
+      - name: Build comment
+        run: |
+          $marker = $env:COMMENT_MARKER
+          $mineSha = '${{ github.event.pull_request.head.sha }}'.Substring(0, 7)
+          $theirsSha = '${{ steps.base.outputs.theirs }}'.Substring(0, 7)
+          $baseSha = '${{ steps.base.outputs.sha }}'.Substring(0, 7)
+          $header = "## Underground diff review`n`n" +
+            "Mine ``${{ github.event.pull_request.head.ref }}`` (``$mineSha``) vs. theirs ``${{ github.event.pull_request.base.ref }}`` (``$theirsSha``), merge base ``$baseSha``.`n`n"
+          if (Test-Path review.md) {
+            $body = Get-Content review.md -Raw
+            # keep well below GitHub's 65536 character comment limit
+            if ($body.Length -gt 60000) { $body = $body.Substring(0, 60000) + "`n`n_Review truncated, see the workflow run._" }
+          } elseif ('${{ steps.files.outputs.count }}' -eq '0') {
+            $body = "_No .sysml files found._"
+          } else {
+            $body = "_No differences._"
+          }
+          $footer = "`n`n---`n_Updated by [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for ``${{ github.event.pull_request.head.sha }}``._"
+          Set-Content comment.md ($marker + "`n" + $header + $body + $footer) -Encoding utf8NoBOM
+
+      - name: Create or update PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $repo = '${{ github.repository }}'
+          $pr = '${{ github.event.pull_request.number }}'
+          $existing = gh api --paginate "repos/$repo/issues/$pr/comments" `
+            --jq ".[] | select(.body | contains(`"$env:COMMENT_MARKER`")) | .id" | Select-Object -First 1
+          if ($existing) {
+            gh api -X PATCH "repos/$repo/issues/comments/$existing" -F body=@comment.md | Out-Null
+            "Updated comment $existing"
+          } else {
+            gh api -X POST "repos/$repo/issues/$pr/comments" -F body=@comment.md | Out-Null
+            "Created comment"
+          }
+
+      - name: Upload review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: underground-diff
+          path: |
+            review.md
+            comment.md
+          if-no-files-found: ignore
