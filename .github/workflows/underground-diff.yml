@@ -77,7 +77,7 @@ jobs:
           "sha=$sha" >> $env:GITHUB_OUTPUT
           "theirs=$theirs" >> $env:GITHUB_OUTPUT
 
-      # base: the common ancestor, kept for the 3-way conflict detection
+      # base: the common ancestor, kept for the upcoming 3-way conflict detection
       - name: Checkout base (merge base)
         if: steps.pr.outputs.found == 'true'
         uses: actions/checkout@v4
@@ -92,13 +92,6 @@ jobs:
           $n = (Get-ChildItem mine, theirs, base -Recurse -Filter *.sysml -File | Measure-Object).Count
           "count=$n" >> $env:GITHUB_OUTPUT
 
-      - name: 3-way diff (base, mine, theirs)
-        if: steps.pr.outputs.found == 'true' && steps.files.outputs.count != '0'
-        run: |
-          # exit code 1 = changes or conflicts found, which is not a failure here
-          ./theirs/bin/underground-cli.exe diff --mine=mine --theirs=theirs --base=base --review=review3.md --group=kind --changes=changes3.json
-          if ($LASTEXITCODE -gt 1 -or $LASTEXITCODE -lt 0) { throw "underground-cli failed with exit code $LASTEXITCODE" }
-          $global:LASTEXITCODE = 0
       - name: 2-way diff (mine vs theirs)
         if: steps.pr.outputs.found == 'true' && steps.files.outputs.count != '0'
         run: |
@@ -116,22 +109,7 @@ jobs:
           $baseSha = '${{ steps.base.outputs.sha }}'.Substring(0, 7)
           $header = "## Underground diff review`n`n" +
             "Mine ``${{ steps.pr.outputs.headref }}`` (``$mineSha``) vs. theirs ``${{ steps.pr.outputs.base }}`` (``$theirsSha``), merge base ``$baseSha``.`n`n"
-          $conflictSection = ""
-          if (Test-Path changes3.json) {
-            $conflicts = @((Get-Content changes3.json -Raw | ConvertFrom-Json).decisions | Where-Object { $_.conflict })
-            if ($conflicts.Count -gt 0) {
-              $rows = $conflicts | ForEach-Object {
-                $cells = @($_.element, $_.name, $_.base, $_.theirs, $_.mine) | ForEach-Object { "$_".Replace('|', '\|').Replace("`n", ' ') }
-                "| ``$($cells[0])`` | $($cells[1]) | $($cells[2]) | $($cells[3]) | $($cells[4]) |"
-              }
-              $conflictSection = "### :x: $($conflicts.Count) model conflict(s)`n`n" +
-                "Changed on both sides in different ways, merging needs a decision.`n`n" +
-                "| Element | Aspect | Base | Theirs | Mine |`n| --- | --- | --- | --- | --- |`n" +
-                (($rows) -join "`n") + "`n`n"
-            } else {
-              $conflictSection = "### :white_check_mark: No model conflicts`n`n"
-            }
-          }          if (Test-Path review.md) {
+          if (Test-Path review.md) {
             $body = Get-Content review.md -Raw
             # keep well below GitHub's 65536 character comment limit
             if ($body.Length -gt 60000) { $body = $body.Substring(0, 60000) + "`n`n_Review truncated, see the workflow run._" }
@@ -141,7 +119,7 @@ jobs:
             $body = "_No differences._"
           }
           $footer = "`n`n---`n_Updated by [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for ``${{ steps.pr.outputs.head }}``._"
-          Set-Content comment.md ($marker + "`n" + $header + $conflictSection + $body + $footer) -Encoding utf8NoBOM
+          Set-Content comment.md ($marker + "`n" + $header + $body + $footer) -Encoding utf8NoBOM
 
       - name: Create or update PR comment
         if: steps.pr.outputs.found == 'true'
