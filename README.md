@@ -27,7 +27,8 @@ Open a pull request from `feature` into `main` to see the pipeline work.
    - `mine/`: the PR head (feature branch)
    - `theirs/`: the tip of the target branch
    - `base/`: the merge base, kept for the planned 3-way conflict detection
-2. Uses `underground-cli.exe` checked in under `bin/` (Git LFS, taken from the target branch).`n3. Runs a 2-way semantic diff over all `*.sysml` files: `underground-cli diff --mine=mine --theirs=theirs --review=review.md --group=kind`
+2. Uses `underground-cli.exe` checked in under `bin/` (Git LFS, taken from the target branch).
+3. Runs a 2-way semantic diff over all `*.sysml` files: `underground-cli diff --mine=mine --theirs=theirs --review=review.md --group=kind`
 4. Posts the review markdown as a PR comment. The comment starts with the marker `<!-- underground-diff-review -->`, so later runs update the same comment instead of adding a new one.
 5. Uploads `review.md` as a workflow artifact.
 
