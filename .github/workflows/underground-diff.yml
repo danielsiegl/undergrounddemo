@@ -1,0 +1,149 @@
+name: Underground diff
+
+# push: also runs while the PR has merge conflicts (GitHub does not start pull_request runs then)
+# pull_request: covers PRs opened from branches that have no push run yet
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: underground-diff-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  COMMENT_MARKER: "<!-- underground-diff-review -->"
+
+jobs:
+  diff:
+    runs-on: windows-latest
+    # the CLI is a Windows exe; fork PRs get a read-only token
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Find the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $pr = gh pr list -R '${{ github.repository }}' --head $env:HEAD_REF --state open --json number,baseRefName | ConvertFrom-Json | Select-Object -First 1
+          if (-not $pr) {
+            "found=false" >> $env:GITHUB_OUTPUT
+            "No open pull request for $env:HEAD_REF, nothing to do."
+            return
+          }
+          "found=true" >> $env:GITHUB_OUTPUT
+          "number=$($pr.number)" >> $env:GITHUB_OUTPUT
+          "base=$($pr.baseRefName)" >> $env:GITHUB_OUTPUT
+          "head=$env:HEAD_SHA" >> $env:GITHUB_OUTPUT
+          "headref=$env:HEAD_REF" >> $env:GITHUB_OUTPUT
+
+      # mine: the feature branch
+      - name: Checkout mine (feature)
+        if: steps.pr.outputs.found == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.head }}
+          path: mine
+          fetch-depth: 0
+
+      # theirs: the tip of the target branch (also holds the CLI in bin/)
+      - name: Checkout theirs (target branch)
+        if: steps.pr.outputs.found == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.base }}
+          path: theirs
+          lfs: true
+
+      - name: Find merge base
+        if: steps.pr.outputs.found == 'true'
+        id: base
+        working-directory: mine
+        run: |
+          $theirs = git -C ../theirs rev-parse HEAD
+          git fetch origin "${{ steps.pr.outputs.base }}" --no-tags
+          $sha = git merge-base HEAD $theirs
+          if (-not $sha) { throw "No merge base between mine and theirs" }
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+          "theirs=$theirs" >> $env:GITHUB_OUTPUT
+
+      # base: the common ancestor, kept for the upcoming 3-way conflict detection
+      - name: Checkout base (merge base)
+        if: steps.pr.outputs.found == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          path: base
+
+      - name: Check that the model has .sysml files
+        if: steps.pr.outputs.found == 'true'
+        id: files
+        run: |
+          $n = (Get-ChildItem mine, theirs, base -Recurse -Filter *.sysml -File | Measure-Object).Count
+          "count=$n" >> $env:GITHUB_OUTPUT
+
+      - name: 2-way diff (mine vs theirs)
+        if: steps.pr.outputs.found == 'true' && steps.files.outputs.count != '0'
+        run: |
+          # exit code 1 = differences found, which is not a failure here
+          ./theirs/bin/underground-cli.exe diff --mine=mine --theirs=theirs --review=review.md --group=kind
+          if ($LASTEXITCODE -gt 1 -or $LASTEXITCODE -lt 0) { throw "underground-cli failed with exit code $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
+
+      - name: Build comment
+        if: steps.pr.outputs.found == 'true'
+        run: |
+          $marker = $env:COMMENT_MARKER
+          $mineSha = '${{ steps.pr.outputs.head }}'.Substring(0, 7)
+          $theirsSha = '${{ steps.base.outputs.theirs }}'.Substring(0, 7)
+          $baseSha = '${{ steps.base.outputs.sha }}'.Substring(0, 7)
+          $header = "## Underground diff review`n`n" +
+            "Mine ``${{ steps.pr.outputs.headref }}`` (``$mineSha``) vs. theirs ``${{ steps.pr.outputs.base }}`` (``$theirsSha``), merge base ``$baseSha``.`n`n"
+          if (Test-Path review.md) {
+            $body = Get-Content review.md -Raw
+            # keep well below GitHub's 65536 character comment limit
+            if ($body.Length -gt 60000) { $body = $body.Substring(0, 60000) + "`n`n_Review truncated, see the workflow run._" }
+          } elseif ('${{ steps.files.outputs.count }}' -eq '0') {
+            $body = "_No .sysml files found._"
+          } else {
+            $body = "_No differences._"
+          }
+          $footer = "`n`n---`n_Updated by [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for ``${{ steps.pr.outputs.head }}``._"
+          Set-Content comment.md ($marker + "`n" + $header + $body + $footer) -Encoding utf8NoBOM
+
+      - name: Create or update PR comment
+        if: steps.pr.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $repo = '${{ github.repository }}'
+          $pr = '${{ steps.pr.outputs.number }}'
+          $existing = gh api --paginate "repos/$repo/issues/$pr/comments" `
+            --jq ".[] | select(.body | contains(`"$env:COMMENT_MARKER`")) | .id" | Select-Object -First 1
+          if ($existing) {
+            gh api -X PATCH "repos/$repo/issues/comments/$existing" -F body=@comment.md | Out-Null
+            "Updated comment $existing"
+          } else {
+            gh api -X POST "repos/$repo/issues/$pr/comments" -F body=@comment.md | Out-Null
+            "Created comment"
+          }
+
+      - name: Upload review
+        if: always() && steps.pr.outputs.found == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: underground-diff
+          path: |
+            review.md
+            comment.md
+          if-no-files-found: ignore
